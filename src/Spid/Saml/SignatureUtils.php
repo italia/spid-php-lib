@@ -8,6 +8,18 @@ use RobRichards\XMLSecLibs\XMLSecEnc;
 
 class SignatureUtils
 {
+    // Signature algorithms accepted on an incoming XML signature. The SPID technical
+    // rules require RSA with SHA-256 or stronger, the same set BaseResponse accepts
+    // on the HTTP-Redirect binding. Everything else is refused before the key is
+    // used: RSA-SHA1 and DSA-SHA1 because SHA-1 is no longer collision resistant,
+    // HMAC because it is a symmetric algorithm, for which the Identity Provider
+    // certificate, a public value, would be the shared secret.
+    const XML_SIGNATURE_ALGOS = [
+        XMLSecurityKey::RSA_SHA256,
+        XMLSecurityKey::RSA_SHA384,
+        XMLSecurityKey::RSA_SHA512,
+    ];
+
     public static function signXml($xml, $settings) : string
     {
         if (!is_readable($settings['sp_key_file'])) {
@@ -122,6 +134,13 @@ class SignatureUtils
             return false;
         }
 
+        // The algorithm is named by the message, so by whoever sent it. Check the
+        // one xmlseclibs resolved for this signature, which is the one verify()
+        // below is going to use, against the allowlist before going any further.
+        if (!in_array($objKey->type, self::XML_SIGNATURE_ALGOS, true)) {
+            return false;
+        }
+
         $objXMLSecDSig->canonicalizeSignedInfo();
 
         try {
@@ -143,6 +162,8 @@ class SignatureUtils
         XMLSecEnc::staticLocateKeyInfo($objKey, $objDSig);
 
         $objKey->loadKey($cert, false, true);
+        // openssl_verify() returns the integer 1 for a valid signature, 0 for an
+        // invalid one and -1 or false on error: only 1 is a verified signature.
         return $objXMLSecDSig->verify($objKey) === 1;
     }
 
